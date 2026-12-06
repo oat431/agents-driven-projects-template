@@ -1,43 +1,41 @@
 # AGENTS.md — auth-service (Spring Boot Microservice)
 
-<!-- Real example. Spring Boot 3.3 + PostgreSQL + Docker. -->
+<!-- Example. Spring Boot 4 + PostgreSQL + Docker. Tier 4 (small production). -->
 
 ## Project
 
 - **Name:** auth-service
 - **Purpose:** Central authentication & authorization for the microservice mesh. Handles login, JWT issuance, token refresh, 2FA, and role-based access control.
 - **Repo:** github.com/panomete/auth-service
+- **Tier:** 4 (small production)
 
 ## Stack
 
-- **Language:** Java 21
-- **Framework:** Spring Boot 3.3 + Spring Security 6
-- **Database:** PostgreSQL 16 (auth_db)
-- **Cache:** Redis 7 (token blacklist, rate limiting)
-- **Build:** Maven 3.9 (wrapper included)
+- **Language:** Java 25 (LTS), virtual threads on
+- **Framework:** Spring Boot 4.0 (Spring Framework 7) + Spring Security 7
+- **Database:** PostgreSQL 18 (auth_db), Flyway via `spring-boot-starter-flyway`
+- **Cache:** Valkey 9 (Redis-compatible): token denylist, rate limiting
+- **Build:** Maven 3.9 (wrapper included), images via `spring-boot:build-image`
 - **Container:** Docker Compose (dev), Kubernetes (prod)
 
 ## Project Map
 
+Package by feature, not by layer:
+
 ```
 src/main/java/com/panomete/auth/
-├── AuthApplication.java           — Entrypoint
-├── config/                        — SecurityConfig, RedisConfig, JwtConfig
-├── controller/                    — REST controllers
-│   ├── AuthController.java        — /api/v1/auth/login, /register, /refresh
-│   └── TwoFactorController.java   — /api/v1/auth/2fa/setup, /verify
-├── service/                       — Business logic
-│   ├── AuthService.java
-│   ├── JwtService.java
-│   └── TotpService.java
-├── repository/                    — Spring Data JPA repositories
-├── model/                         — Entities: User, UserTotp, RecoveryCode, Session
-├── dto/                           — Request/Response DTOs (Java records)
-├── security/                      — JwtFilter, UserPrincipal, SecurityUtils
-└── exception/                     — GlobalExceptionHandler, custom exceptions
+├── AuthApplication.java           — Entrypoint (only @SpringBootApplication)
+├── login/                         — LoginController, LoginService, Session, DTOs
+├── token/                         — JwtService, refresh rotation, denylist
+├── twofactor/                     — TwoFactorController, TotpService, RecoveryCode
+├── user/                          — User entity, UserRepository
+└── shared/
+    ├── config/                    — SecurityConfig, @ConfigurationProperties classes
+    ├── error/                     — @RestControllerAdvice → ProblemDetail
+    └── web/                       — RequestIdFilter (X-Request-ID)
 
 src/main/resources/
-├── application.yml                — Default config
+├── application.yml                — Defaults
 ├── application-dev.yml            — Dev overrides
 ├── application-prod.yml           — Prod overrides (DO NOT modify — sealed)
 └── db/migration/                  — Flyway migrations
@@ -51,73 +49,81 @@ src/test/java/                     — Mirror of main structure
 # Build
 ./mvnw clean package -DskipTests
 
-# Test all
-./mvnw test
+# Test all (unit + slice + Testcontainers; needs Docker running)
+./mvnw verify
 
 # Test single class
-./mvnw test -Dtest=AuthServiceTest
+./mvnw test -Dtest=LoginServiceTest
 
-# Integration tests (needs Docker)
-docker compose -f docker-compose.test.yml up -d
-./mvnw verify -P integration
+# Mutation testing (PIT)
+./mvnw org.pitest:pitest-maven:mutationCoverage
 
-# Run locally (needs PostgreSQL + Redis)
+# Run locally (needs PostgreSQL + Valkey)
 docker compose up -d
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
-# → http://localhost:8081
+# → http://localhost:8081  ·  OpenAPI: /v3/api-docs
 
 # Lint
-./mvnw checkstyle:check pmd:check
+./mvnw checkstyle:check
 
-# Check for vulnerable dependencies
+# Vulnerable dependencies
 ./mvnw dependency-check:check
 ```
 
 ## Conventions
 
-- Java 21. Use **records** for all DTOs. No Lombok.
-- Controllers return `ResponseEntity<ApiResponse<T>>`. Never return raw entities.
-- Service methods throw custom exceptions (`AuthException`, `NotFoundException`). Never return null.
-- `AuthService` interface + `AuthServiceImpl` (for testability).
-- Repositories extend `JpaRepository<T, UUID>`.
-- Tests: JUnit 5 + AssertJ + Mockito. Test class naming: `*Test.java`.
-- Database: Flyway for migrations. `V{NN}__{description}.sql`.
-- All timestamps: `java.time.Instant`. Never `java.util.Date`.
-- Secrets: NEVER in application.yml. In `.env` (dev) or K8s secrets (prod).
+- Java records for all DTOs (`LoginRequest`, `TokenResponse`). Entities never leave the service layer. No Lombok.
+- Errors: RFC 9457 `ProblemDetail` (`application/problem+json`) from one `@RestControllerAdvice`. No custom envelope, no stack traces in responses.
+- Happy path returns the DTO directly; use `ResponseEntity` only for custom status or headers.
+- Interfaces only when there are two real implementations. No `FooService` + `FooServiceImpl` by default.
+- Config through `@ConfigurationProperties` + `@Validated`, not `@Value`.
+- Jackson 3: imports are `tools.jackson.*`, not `com.fasterxml.jackson.*`.
+- Every request carries `X-Request-ID` (generated if missing) and it appears in every log line.
+- OpenAPI 3.1 is generated by springdoc. CI lints it and fails on breaking changes.
+- Tests: JUnit 5 + AssertJ. Use slices (`@WebMvcTest`, `@DataJpaTest`) first and `@SpringBootTest` sparingly. Real PostgreSQL through Testcontainers, never H2.
+- Flyway migrations: `V{NN}__{description}.sql`. All timestamps `java.time.Instant`.
 - Commit messages: `type(scope): description` (conventional commits).
 
 ## Security Rules (MUST FOLLOW)
 
-- Passwords hashed with bcrypt (strength=12). Never SHA, never MD5.
-- JWT signed with RS256 (asymmetric). Public key exposed at `/.well-known/jwks.json`.
-- Access token: 15 min. Refresh token: 24h, httpOnly cookie.
-- All tokens have `jti` claim for revocation.
-- Rate limit login: 5 attempts / 15 min / IP (Redis).
+- Passwords: `BCryptPasswordEncoder(12)` or Argon2. Never SHA, never MD5.
+- JWT via `spring-boot-starter-security-oauth2-resource-server`. Never hand-roll verification. Signed with ES256 or RS256; public keys at `/.well-known/jwks.json`.
+- Access token ≤ 15 min. Refresh token 24h in an httpOnly cookie, rotated on every use.
+- Every token has a `jti` claim for revocation.
+- Spring Security 7 enables CSRF for every endpoint. This API is stateless (Bearer header), so `SecurityConfig` disables CSRF explicitly. Don't remove that line, and don't add cookie-authenticated endpoints without turning CSRF back on for them.
+- Rate limit login: 5 attempts / 15 min / IP (Valkey). Return `RateLimit-*` headers, and 429 when over.
 - TOTP secrets encrypted at rest (AES-256-GCM, key from KMS).
-- NEVER log tokens, passwords, or recovery codes.
-- All endpoints authenticated unless in `SecurityConfig.PUBLIC_URLS`.
+- NEVER log tokens, passwords, recovery codes, or full emails (mask PII).
+- All endpoints authenticated unless listed in `SecurityConfig.PUBLIC_URLS`. CORS lists exact origins, never `*`.
+- Actuator exposes only `health,info,metrics`.
 
 ## Constraints
 
 - Do NOT modify `application-prod.yml`.
 - Do NOT edit existing Flyway migrations — create new ones.
-- API responses must remain backward-compatible within a major version.
-- `User` entity: never expose `passwordHash` or `totpSecret` in responses.
-- Token signing keys: never committed to repo. Injected via env.
+- API responses stay backward-compatible within a major version (`/api/v1`).
+- `User` entity: never expose `passwordHash` or `totpSecret`.
+- Signing keys are never committed. Injected via env / K8s secrets.
 
 ## External Dependencies
 
-- **Redis** — `localhost:6379` (dev), `redis.auth:6379` (prod)
+- **Valkey** — `localhost:6379` (dev), `valkey.auth:6379` (prod)
 - **PostgreSQL** — `localhost:5432/auth_db` (dev)
-- **user-service** — `localhost:8082` (internal REST, for profile data)
-- **notification-service** — RabbitMQ, for sending 2FA setup emails
+- **user-service** — internal REST via an `@HttpExchange` client, for profile data
+- **notification-service** — RabbitMQ, for 2FA setup emails
 
 ## Useful Context
 
-- This is part of a Spring Cloud microservice mesh (Eureka, Gateway, Config Server).
-- Service discovery via Eureka (`spring.cloud.discovery`).
-- Health check: `GET /actuator/health`.
-- Postman collection: `docs/postman/auth-service.json`.
+- Part of a Spring Cloud mesh (Eureka discovery, Gateway, Config Server).
+- Health check: `GET /actuator/health`. Traces and metrics through `spring-boot-starter-opentelemetry`.
+
+## Checklists
+
+Where a checklist has a tier matrix, work to the **🟢 Small Prod** column. Launch checklists are ticked in full.
+
+- While building: [Spring Boot API](https://github.com/oat431/swe-knowledge/blob/main/checklist/api-checklist/spring-boot-api.md) · [PostgreSQL](https://github.com/oat431/swe-knowledge/blob/main/checklist/database-checklist/postgresql.md) · [Security](https://github.com/oat431/swe-knowledge/blob/main/checklist/security-checklist/security.md)
+- Before first production release: [API Launch](https://github.com/oat431/swe-knowledge/blob/main/checklist/release-checklist/API%20Launch.md). Record the result in `docs/ops/O1-Release-and-Deployment.md` §5.
+- Every release: [Release](https://github.com/oat431/swe-knowledge/blob/main/checklist/release-checklist/release.md)
 
 ## Docs (v2 kit)
 

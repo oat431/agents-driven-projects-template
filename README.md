@@ -27,7 +27,7 @@ docs/
 │   ├── AI/         AI-00-Overview   + AI-NN-<Feature>    optional
 │   └── adr/        ADR-0000-Template
 └── ops/        O1 Release & Deployment · O2 Runbook · O3 CHANGELOG · O4 User Guide
-examples/       filled-in AGENTS.md per stack, v1 companion examples, Mermaid diagrams
+examples/       filled-in AGENTS.md per stack, linked to the stack checklists
 ```
 
 **Two rules hold the kit together:**
