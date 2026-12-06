@@ -1,6 +1,6 @@
 # AGENTS.md — homelab (Docker Compose Infrastructure)
 
-<!-- Real example. Multi-service Docker Compose for self-hosted homelab. -->
+<!-- Example. Multi-service Docker Compose on a single VPS. Tier 3 (personal/internal infrastructure). -->
 
 ## Project
 
@@ -8,15 +8,18 @@
 - **Purpose:** Self-hosted infrastructure on panomete.com. API gateway, auth, databases, monitoring.
 - **Host:** Hetzner VPS (4 vCPU, 8 GB RAM, 80 GB SSD)
 - **OS:** Ubuntu 24.04 LTS
-- **Config Location:** `/opt/homelab/`
+- **Config Location:** `/opt/homelab/` (a private Git repo: everything except secrets and data)
+- **Tier:** 3
 
 ## Stack
 
 - **Orchestration:** Docker Compose v2
 - **Reverse Proxy:** nginx (custom image, Let's Encrypt via certbot)
-- **Services:** Spring Boot 3.3 (Java 21), FastAPI (Python 3.12)
-- **Databases:** PostgreSQL 16, Redis 7, MinIO (S3-compatible)
-- **Monitoring:** Prometheus + Grafana + Loki + cAdvisor
+- **Services:** Spring Boot 4 (Java 25), FastAPI (Python 3.14)
+- **Databases:** PostgreSQL 18, Valkey 9 (Redis-compatible), MinIO (S3-compatible)
+- **Monitoring:** Prometheus + Grafana + Loki + cAdvisor, Uptime Kuma for alerts
+- **Admin access:** Tailscale (SSH, Grafana, Uptime Kuma are tailnet-only)
+- **Backups:** restic → local disk + offsite (Backblaze B2)
 - **CI/CD:** GitHub Actions → self-hosted runner
 
 ## Service Map
@@ -28,13 +31,14 @@ panomete.com
 ├── short-link         (:8000)    — URL shortener (FastAPI)
 ├── snippets           (:8082)    — Code snippet sharing
 ├── postgres           (:5432)    — Primary database
-├── redis              (:6379)    — Cache + rate limiting
+├── valkey             (:6379)    — Cache + rate limiting
 ├── minio              (:9000)    — Object storage (S3)
 ├── prometheus         (:9090)    — Metrics collection
 ├── grafana            (:3000)    — Dashboards
 ├── loki               (:3100)    — Log aggregation
 ├── cadvisor           (:8088)    — Container metrics
-└── watchtower                     — Auto-update containers
+├── uptime-kuma        (:3001)    — Uptime checks + alerts (Telegram)
+└── diun                           — Notifies when a pinned image has a new version
 ```
 
 ## Commands
@@ -58,17 +62,18 @@ docker compose logs -f --tail=100 nginx | grep ERROR
 # Check status
 docker compose ps
 
-# Update images + restart changed
-docker compose pull && docker compose up -d --remove-orphans
+# Update a service (after bumping its pinned tag in .env)
+docker compose pull auth-service && docker compose up -d auth-service
 
 # Full rebuild (after code change)
 docker compose build auth-service && docker compose up -d auth-service
 
-# Database backup
-docker exec -t postgres pg_dumpall -U postgres > backups/$(date +%Y%m%d).sql
+# Database backup (dump first, then restic ships dumps + volumes + configs)
+./scripts/backup.sh
 
-# Restore
-docker exec -i postgres psql -U postgres < backups/20260607.sql
+# Restore (rehearse quarterly on a scratch VM)
+restic restore latest --target /tmp/restore
+docker exec -i postgres psql -U postgres < /tmp/restore/backups/latest.sql
 ```
 
 ## File Map
@@ -88,8 +93,7 @@ docker exec -i postgres psql -U postgres < backups/20260607.sql
 │   └── dashboards/               — Exported dashboard JSON
 ├── backups/                      — DB dumps (gitignored)
 └── scripts/
-    ├── backup-db.sh              — Nightly backup cron
-    └── update.sh                 — Pull + restart all
+    └── backup.sh                 — pg_dumpall + restic backup (local + B2)
 ```
 
 ## Conventions
@@ -108,10 +112,11 @@ docker exec -i postgres psql -U postgres < backups/20260607.sql
 - nginx: ONLY ports 80 and 443 exposed. Everything else on internal network.
 - All HTTP → HTTPS redirect. HSTS enabled.
 - PostgreSQL: no port exposed to host. Access via internal network only.
-- Redis: password-protected (`requirepass` in config).
+- Valkey: password-protected (`requirepass`), internal network only.
 - `.env` contains secrets. Never committed. `.env.example` is the template.
-- SSH: key-only auth. No root login.
-- UFW firewall: only 22, 80, 443 open.
+- SSH: key-only auth, no root login, reachable only over Tailscale. `fail2ban` on SSH and nginx.
+- UFW firewall: only 80 and 443 open to the internet.
+- Admin UIs (Grafana, Uptime Kuma, MinIO console) are never routed through public nginx.
 - Automatic security updates: `unattended-upgrades` enabled.
 
 ## Constraints
@@ -119,19 +124,20 @@ docker exec -i postgres psql -U postgres < backups/20260607.sql
 - Do NOT expose database ports to host unless debugging (and close immediately after).
 - Do NOT modify `nginx.conf` without testing `nginx -t` first.
 - Do NOT delete named volumes without confirmed backup.
-- Docker images: use specific tags (`auth-service:v2.4.0`), never `:latest` in prod.
+- Docker images: use specific tags (`auth-service:v2.4.0`), never `:latest`. No auto-updaters (Watchtower is archived); diun notifies, a human updates.
+- A backup counts only after a restore test has passed.
 
 ## Cron Jobs (on host)
 
 ```bash
-# Nightly backup (3:00 AM)
-0 3 * * * /opt/homelab/scripts/backup-db.sh
+# Nightly backup (3:00 AM): dumps + restic to local disk and B2
+0 3 * * * /opt/homelab/scripts/backup.sh
 
 # Renew SSL certs (weekly)
 0 0 * * 0 certbot renew --quiet && docker compose restart nginx
 
-# Update containers (weekly, Sunday 4 AM)
-0 4 * * 0 /opt/homelab/scripts/update.sh
+# Prune old snapshots (weekly): 7 daily, 4 weekly, 6 monthly
+0 5 * * 0 restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 6
 ```
 
 ## Troubleshooting
@@ -142,7 +148,15 @@ docker exec -i postgres psql -U postgres < backups/20260607.sql
 | SSL expired | `certbot renew --dry-run` |
 | DB connection refused | `docker compose logs postgres` — is it still starting? |
 | Disk full | `df -h` — check Docker volumes: `docker system df` |
-| High memory | `docker stats` — which container? Check Grafana: `:3000` |
+| High memory | `docker stats` — which container? Check Grafana (over Tailscale) |
+| Alert from Uptime Kuma | Follow `docs/ops/O2-Runbook.md` for that service |
+
+## Checklists
+
+Where a checklist has a tier matrix, work to the **🏠 Internal** column. Launch checklists are ticked in full.
+
+- While building: [Homelab Infra](https://github.com/oat431/swe-knowledge/blob/main/checklist/infra-checklist/homelab-infra.md) · [Infra](https://github.com/oat431/swe-knowledge/blob/main/checklist/infra-checklist/infra.md) · [Container & Cloud Security](https://github.com/oat431/swe-knowledge/blob/main/checklist/security-checklist/container-cloud-security.md)
+- Before calling it "production": the *Quick Sanity Check* at the end of [Homelab Infra](https://github.com/oat431/swe-knowledge/blob/main/checklist/infra-checklist/homelab-infra.md), and the backup/restore items of [Ops](https://github.com/oat431/swe-knowledge/blob/main/checklist/ops-checklist/ops.md). Record the result in `docs/ops/O2-Runbook.md`.
 
 ## Docs (v2 kit)
 

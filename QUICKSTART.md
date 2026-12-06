@@ -32,7 +32,7 @@ Set the tier in `docs/business/B1-Product-Brief.md` §3 (tailoring). Then delete
 Work in this order. Each file's `reads` field lists what it depends on.
 
 1. `docs/business/B1-Product-Brief.md`: problem, users, scope, tier.
-2. `AGENTS.md`: how to run, stack, project map, rules. Keep it under about 2 KB, because agents load it every session.
+2. `AGENTS.md`: how to run, stack, project map, rules. Keep it short, because agents load it every session.
 3. `docs/software/construction/CON-01…`: conventions, git workflow, build and dependencies.
 4. `docs/software/SRS/SRS-00-Overview.md`: the feature list (F-01, F-02, …), glossary, and the NFR and DoD baselines.
 

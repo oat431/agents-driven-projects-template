@@ -1,6 +1,6 @@
-# AGENTS.md — web-dashboard (Next.js 14 Frontend)
+# AGENTS.md — web-dashboard (Next.js 16 Frontend)
 
-<!-- Real example. Next.js 14 App Router + TypeScript + TanStack Query. -->
+<!-- Example. Next.js 16 App Router + React 19 + TypeScript + TanStack Query. Tier 3 (internal tool). -->
 
 ## Project
 
@@ -8,11 +8,12 @@
 - **Purpose:** Admin dashboard for managing users, orders, and analytics. Internal tool — auth required for all routes.
 - **Repo:** github.com/panomete/web-dashboard
 - **URL:** <https://admin.panomete.com>
+- **Tier:** 3 (internal tool: employees only, no public pages)
 
 ## Stack
 
-- **Language:** TypeScript 5.x (strict mode)
-- **Framework:** Next.js 14 (App Router)
+- **Language:** TypeScript 5.x (strict + `noUncheckedIndexedAccess`)
+- **Framework:** Next.js 16 (App Router, Turbopack) + React 19
 - **UI:** Tailwind CSS + shadcn/ui (Radix primitives)
 - **State:** TanStack Query v5 (server state), Zustand (client state)
 - **Forms:** React Hook Form + Zod validation
@@ -26,10 +27,10 @@
 ```
 src/
 ├── app/                           — App Router pages
-│   ├── layout.tsx                 — Root layout (auth check)
+│   ├── layout.tsx                 — Root layout, providers
 │   ├── page.tsx                   — Dashboard home
 │   ├── (auth)/                    — Auth group (login, reset-password)
-│   └── (dashboard)/               — Protected routes group
+│   └── (dashboard)/               — Protected routes group (layout re-checks session)
 │       ├── users/                 — /users, /users/[id]
 │       ├── orders/                — /orders, /orders/[id]
 │       └── analytics/             — /analytics
@@ -38,12 +39,13 @@ src/
 │   ├── data-table/                — Reusable TanStack Table wrapper
 │   └── charts/                    — Recharts wrappers
 ├── lib/                           — Utilities
-│   ├── api.ts                     — Axios instance with interceptors
-│   ├── auth.ts                    — next-auth config
+│   ├── api.ts                     — Typed API client (base URL, auth header, problem+json errors)
+│   ├── auth.ts                    — Auth.js config
 │   └── utils.ts                   — cn(), formatCurrency(), etc.
 ├── hooks/                         — Custom hooks (useUsers, useOrders...)
 ├── types/                         — TypeScript types + Zod schemas
-└── server/                        — Server actions + API route handlers
+├── server/                        — Server Actions + data access (imports `server-only`)
+└── proxy.ts                       — Route guard (formerly middleware.ts)
 
 tests/
 ├── unit/                          — Vitest
@@ -66,6 +68,9 @@ pnpm build
 pnpm lint                    # ESLint
 pnpm format                  # Prettier
 pnpm typecheck               # tsc --noEmit
+
+# Production build check (catches server/client boundary errors)
+pnpm build && pnpm start
 
 # Test
 pnpm test                    # Vitest (unit)
@@ -91,16 +96,19 @@ pnpm storybook               # → http://localhost:6006
 ### Components
 
 - One component per file. Named export (no default exports).
-- Server Components by default. `"use client"` only when needed (state, effects, browser APIs).
+- Server Components by default. `"use client"` only when needed (state, effects, browser APIs), and as low in the tree as possible.
+- Every route has `loading.tsx` and `error.tsx`. Every async view renders loading, empty, error and loaded states.
 - Props type: `type UserCardProps = { user: User; onDelete: (id: string) => void; }`.
 - Use `cn()` from `@/lib/utils` for conditional classes.
 
 ### Data Fetching
 
-- TanStack Query for all client-side data.
-- Query keys: `["users", userId]`, `["orders", { status, page }]`.
-- Server Components can fetch directly in async component body.
-- Never fetch in `useEffect` — use TanStack Query.
+- Initial page data: fetch in Server Components and pass only the fields the client needs as props.
+- Client-side reads and writes: TanStack Query. Query keys: `["users", userId]`, `["orders", { status, page }]`. Tune `staleTime` per query.
+- Independent fetches run in parallel (`Promise.all`), never as sequential awaits.
+- Mutations through Server Actions. Each action re-checks auth, validates input with the same Zod schema as the form, then calls `revalidatePath` / `revalidateTag`.
+- Filters and pagination live in the URL (`useSearchParams`), not in Zustand.
+- Never fetch in `useEffect`.
 
 ### Naming
 
@@ -119,9 +127,13 @@ pnpm storybook               # → http://localhost:6006
 
 - NO `any` types. Ever.
 - NO direct `fetch()` in client components — use TanStack Query hooks.
+- NO secrets behind `NEXT_PUBLIC_*`. Server-only modules import `server-only`.
+- `proxy.ts` is not the only auth gate: layouts and Server Actions check the session too.
+- Auth tokens live in HTTP-only, Secure, SameSite cookies, never in localStorage or client state.
+- NO `dangerouslySetInnerHTML` without DOMPurify.
 - NO inline styles — use Tailwind classes.
 - DO NOT modify `tailwind.config.ts` without discussing.
-- shadcn/ui components: use `npx shadcn-ui@latest add <component>` — never hand-copy.
+- shadcn/ui components: use `pnpm dlx shadcn@latest add <component>` — never hand-copy.
 
 ## External Dependencies
 
@@ -132,10 +144,18 @@ pnpm storybook               # → http://localhost:6006
 
 ## Key Files to Read First
 
-- `src/lib/api.ts` — Axios setup, base URL, interceptors, error handling
-- `src/lib/auth.ts` — next-auth config, callbacks, JWT decoding
+- `src/lib/api.ts` — API client, base URL, error handling
+- `src/lib/auth.ts` — Auth.js config, callbacks, session
 - `src/types/index.ts` — Shared types
 - `src/app/layout.tsx` — Root layout, providers, auth check
+
+## Checklists
+
+Where a checklist has a tier matrix, work to the **🏠 Internal** column. Launch checklists are ticked in full.
+
+- While building: [React](https://github.com/oat431/swe-knowledge/blob/main/checklist/web-checklist/react.md) first, then [Next.js](https://github.com/oat431/swe-knowledge/blob/main/checklist/web-checklist/next.md)
+- Before first production release: [Frontend Launch](https://github.com/oat431/swe-knowledge/blob/main/checklist/release-checklist/Frontend%20Launch.md). Record the result in `docs/ops/O1-Release-and-Deployment.md` §5.
+- Every release: [Release](https://github.com/oat431/swe-knowledge/blob/main/checklist/release-checklist/release.md)
 
 ## Docs (v2 kit)
 
