@@ -1,121 +1,74 @@
-# AI-SDLC Templates
+# Agents-Driven Projects Template (v2)
 
-Copy these into your project's `docs/` folder as needed. Start with the phase you're in.
+Project documentation templates for teams where **AI agents write and read the docs**: one agent owns one file, and every file says what it reads and who owns it.
 
-## Quick Start (30 Seconds)
+v2 is a **tier-based kit**. Instead of a fixed set of documents for every project, you copy one kit, set the project's tier (T1 proof of concept … T7 mission-critical), and delete what that tier does not need. The kit is written for **Tier 4, small production**: a real product with real users and a small team.
 
-```bash
-# In your new project:
-mkdir docs
-cp templates/3_DEVELOPMENT/AGENTS.md docs/
-cp templates/3_DEVELOPMENT/CONVENTIONS.md docs/
-# Fill them in. Done.
+> Looking for the old phase-folder layout (`1_REQUIREMENT` … `6_MAINTENANCE`, `AI-SDLC.md`)? It is kept in tag **`v1.0`**.
+
+→ **[QUICKSTART.md](./QUICKSTART.md)**: set up a project in about five minutes.
+
+## What is in the kit
+
+```text
+docs/
+├── 00_Merge-Documents-Index.md        ← how the kit works: pattern, files per tier, frontmatter, swarm rules
+├── business/   B1 Product Brief · B2 Project Plan · B3 Agreements · B4 Privacy & Compliance · B5 Outcome & Closure
+├── software/
+│   ├── AGENTS.md                      ← copy to your repo root
+│   ├── construction/                  CON-01 Conventions … CON-06 Environments & Config
+│   ├── SRS/        SRS-00-Overview  + SRS-NN-<Feature>   requirements, one complete file per feature
+│   ├── SDD/        SDD-00-Overview  + SDD-NN-<Feature>   design
+│   ├── UX/         UX-00-Overview   + UX-NN-<Feature>    flows, screens, states (visuals in Figma)
+│   ├── Test-Plan/  TP-00-Strategy   + TP-NN-<Feature>
+│   ├── Test-Record/ TR-00-Overview  + TR-NN-<Release>
+│   ├── Security/   SEC-00-Overview  + SEC-NN-<Feature>   sensitive features only
+│   ├── Data/       DATA-00-Overview + DATA-NN-<Pipeline>  optional
+│   ├── AI/         AI-00-Overview   + AI-NN-<Feature>    optional
+│   └── adr/        ADR-0000-Template
+└── ops/        O1 Release & Deployment · O2 Runbook · O3 CHANGELOG · O4 User Guide
+examples/       filled-in AGENTS.md per stack, v1 companion examples, Mermaid diagrams
 ```
 
-→ See [QUICKSTART.md](./QUICKSTART.md) for the 5-minute walkthrough.
+**Two rules hold the kit together:**
 
----
+1. **An index plus one complete document per unit.** Each `software/` folder has an `XX-00` index (the list of units plus project-wide rules) and one whole document per feature. `SRS-03-Checkout.md` holds everything the requirements say about checkout: needs, stories, acceptance criteria, rules, NFR, DoD and open questions.
+2. **The same number everywhere.** Feature F-03 is `SRS-03`, `SDD-03`, `UX-03`, `TP-03` and, if needed, `SEC-03`. An agent or person working on "feature 03" finds every file by its number.
 
-## Full Template Index
+## Files per tier
 
-```
-templates/
-│
-├── 📘 AI-SDLC.md                     ← Master methodology (read this first)
-├── 📘 QUICKSTART.md                  ← 5-minute onboarding
-├── 📘 PROJECT_CHECKLIST.md           ← New project bootstrap checklist
-│
-├── 📂 1_REQUIREMENT/                 ← What to build
-│   ├── README.md
-│   ├── PRD.md                        ← Lightweight: problem, stories, metrics
-│   └── SRS/                          ← Formal: IEEE 830 style (optional)
-│       └── SRS_TEMPLATE.md
-│
-├── 📂 2_DESIGN/                       ← How to build it
-│   ├── README.md
-│   ├── ARCHITECTURE.md               ← System-wide decisions
-│   ├── DESIGN_SPEC.md                ← Backend: API, DB, security design
-│   ├── ADR.md                        ← Architecture Decision Records
-│   ├── UI_SPEC.md                    ← Frontend: colors, fonts, spacing
-│   ├── PAGE_SPEC.md                  ← Frontend: routes, states, data
-│   ├── COMPONENT_TREE.md             ← Frontend: component hierarchy
-│   ├── API_CONTRACT.md               ← Bridge: frontend ↔ backend
-│   ├── HLDD/                         ← High-Level Design (optional)
-│   │   └── HLDD_TEMPLATE.md
-│   ├── LLDD/                         ← Low-Level Design (optional)
-│   │   └── LLDD_TEMPLATE.md
-│   └── DIAGRAMS/                     ← Mermaid diagram examples
-│       ├── example-erd.mmd
-│       ├── example-sequence.mmd
-│       ├── example-deployment.mmd
-│       └── example-component.mmd
-│
-├── 📂 3_DEVELOPMENT/                 ← Build it
-│   ├── README.md
-│   ├── AGENTS.md                     ← Project identity, stack, commands ★
-│   ├── CONVENTIONS.md                ← Code style, naming, git
-│   ├── DATABASE.md                   ← Schema, queries, migrations
-│   ├── API_PATTERNS.md               ← REST conventions
-│   ├── GLOSSARY.md                   ← Domain terms
-│   └── examples/                     ← Filled-in AGENTS.md by stack
-│       ├── AGENTS.spring-boot.md
-│       ├── AGENTS.nextjs.md
-│       ├── AGENTS.nuxt3.md
-│       ├── AGENTS.fastapi.md
-│       └── AGENTS.homelab.md
-│
-├── 📂 4_TESTING/                     ← Verify it
-│   ├── README.md
-│   ├── TEST_STRATEGY.md              ← Pyramid, coverage, quality gates
-│   ├── UNIT_TEST.md                  ← Backend + Frontend patterns
-│   ├── INTEGRATION_TEST.md           ← API + DB slices
-│   ├── E2E_TEST.md                   ← Playwright/Cypress flows
-│   ├── UAT.md                        ← Traced to SRS/PRD
-│   ├── PERFORMANCE_TEST.md           ← k6 load/stress/benchmarks
-│   └── SECURITY.md                   ← Security review checklist
-│
-├── 📂 5_DEPLOYMENT/                  ← Ship it
-│   ├── README.md
-│   ├── DEPLOYMENT_WORKFLOW.md        ← Multi-env pipeline + promotion gates
-│   ├── CI_CD.md                      ← GitHub Actions pipeline design
-│   ├── DEPLOYMENT.md                 ← Infrastructure + commands
-│   └── DEVELOPMENT.md                ← Local setup + troubleshooting
-│
-└── 📂 6_MAINTENANCE/                 ← Keep it alive
-    ├── README.md
-    ├── RUNBOOK.md                    ← Ops commands, incident response
-    ├── MONITORING.md                 ← Dashboards, metrics, alerts
-    ├── CHANGELOG.md                  ← Release history
-    └── TASKS.md                      ← Backlog, bugs, tech debt
-```
+| Tier | Fixed files | Per feature | Per release |
+|---|---|---|---|
+| T1 POC | 2 | — | — |
+| T2 MVP | 6 | SRS-NN | — |
+| T3 Internal tool | 11 | SRS-NN | — |
+| **T4 Small production** | **18** | SRS-NN, SDD-NN, TP-NN (+ SEC-NN if sensitive) | TR-NN |
+| T5 Medium production | 19 | same | TR-NN |
+| T6–T7 | 20–22 + full standalone documents | same | TR-NN |
 
-★ = absolute minimum. Start here.
+Example: a T4 product with 5 features (2 of them sensitive) and 3 releases has 18 + 15 + 2 + 3 = **38 files**, plus UX files if it has a UI.
 
----
+## Using it with Obsidian
 
-## Per-Phase READMEs
+The docs are plain Markdown with Obsidian conventions, so they work as a vault.
 
-Each phase folder contains a README.md with:
+- **Open `docs/` (or your project's `docs/`) as a vault.** File names are unique, so `[[SRS-00-Overview]]`-style wikilinks resolve without paths.
+- **Frontmatter shows as Properties.** `kit_file`, `owner_persona`, `reads`, `from_tier` and the other fields are listed in `docs/00_Merge-Documents-Index.md`. You can query them with Dataview or Bases, for example to list every file a persona owns.
+- **Mermaid renders natively** in Obsidian and on GitHub.
+- **Some links are intentionally unresolved.** The `expands_into` field and the *Expands into:* lines link to full single-purpose templates (`[[Business-Case]]`, `[[Risk-Register]]`, …) and to the tier-kit design notes (`[[00_Tier-Kits-Index]]`, `[[01_Chapter-Catalog]]`). Those live in the maintainer's catalog and are not published here. Read them as names of the documents to create when a section outgrows its file. In Obsidian, clicking one creates an empty note, so don't click them by accident.
+- **On GitHub**, wikilinks show as raw `[[…]]` text. Everything else renders normally.
 
-- What this phase covers
-- When to use each template
-- Example prompts for AI agents
-- Deliverables checklist
+## How agents use it
 
----
+1. `AGENTS.md` at the repo root loads every session. It points to `docs/`.
+2. Every file's frontmatter says who owns it (`owner_persona`), who reviews it (`reviewer_persona`) and what to read first (`reads`). That gives the order of work for each feature: **SRS-NN → SDD-NN + UX-NN → TP-NN → SEC-NN**, and **TR-NN** per release.
+3. Agents do not guess. Open questions go in the feature's `SRS-NN` §6, or in `SRS-00` §6 if they cross features.
+4. IDs carry the feature number (`US-03.2`, `AC-03.2.1`, `TC-03.4`), so the test record can trace requirements to tests.
 
-## How Agents Use These
+## Standards behind it
 
-1. **AGENTS.md** loads every session
-2. **AGENTS.md links to others** — agent loads on-demand
-3. **Example link block** from AGENTS.md:
+Each chapter is a work product in the spirit of **ISO/IEC 29110** (very small entities). **ISO/IEC/IEEE 15289** allows information items to be combined or split, which is what the tiers do. Section content follows IEEE 29148 (requirements), ISO/IEC/IEEE 42010 (architecture), ISO/IEC/IEEE 29119 (testing), ISO/IEC 25010 (quality), OWASP ASVS (security) and ISO/IEC 42001 (AI), scaled down to the tier.
 
-```markdown
-## Further Context
-- Database patterns: [DATABASE.md](./DATABASE.md)
-- API conventions: [API_PATTERNS.md](./API_PATTERNS.md)
-- Security rules: [SECURITY.md](./SECURITY.md)
-- Architecture decisions: [ADR.md](./ADR.md)
-```
+## Maintainers
 
-The agent reads AGENTS.md → sees "payment" task → loads SECURITY.md + DATABASE.md → writes correct code.
+`docs/` is published from the maintainer's Obsidian vault, which is the source of truth. Issues and PRs are welcome here; accepted changes are ported back to the vault so the next publish keeps them.
